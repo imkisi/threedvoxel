@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Botanical Voxel Tree</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at 50% 35%, #f9fbf5 0%, #eef3e8 55%, #e2eadb 100%);
+      color: #1f2937;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Full-Screen 3D Viewport */
+    #viewport-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      cursor: grab;
+    }
+
+    #viewport-container:active {
+      cursor: grabbing;
+    }
+
+    #three-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    /* Projected 2D Node Overlays */
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 10;
+    }
+
+    .node-label {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px 4px 8px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(58, 74, 42, 0.14);
+      box-shadow: 0 2px 10px rgba(38, 52, 26, 0.08);
+      color: #26311f;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: pointer;
+      transform: translate(-50%, -50%) scale(1);
+      transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.25s ease, color 0.18s ease;
+      will-change: transform, opacity;
+    }
+
+    .node-label:hover {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(102, 153, 40, 0.55);
+      box-shadow: 0 6px 18px rgba(58, 84, 30, 0.14);
+      color: #1f330d;
+      z-index: 60 !important;
+    }
+
+    .node-label.is-folder {
+      color: #1d2916;
+      font-weight: 600;
+    }
+
+    .node-label.is-file {
+      color: #3f4d36;
+      font-weight: 400;
+      font-size: 11.5px;
+      padding: 3px 9px 3px 7px;
+    }
+
+    .node-label.is-root {
+      padding: 7px 14px 7px 11px;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(88, 128, 38, 0.35);
+      box-shadow: 0 6px 22px rgba(42, 62, 24, 0.14);
+    }
+
+    .node-label.is-expanded {
+      background: rgba(244, 250, 234, 0.92);
+      border-color: rgba(102, 153, 40, 0.45);
+    }
+
+    .node-label svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      stroke: #46573b;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .node-label.is-folder svg {
+      stroke: #2c3e1e;
+    }
+
+    .node-label.is-expanded svg {
+      stroke: #5e9122;
+    }
+
+    /* Minimal Corner HUD */
+    .corner-hud {
+      position: fixed;
+      bottom: 18px;
+      left: 20px;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.65);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(58, 74, 42, 0.1);
+      color: #4b5c40;
+      font-size: 11.5px;
+      pointer-events: none;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    }
+
+    .top-controls {
+      position: fixed;
+      top: 18px;
+      right: 20px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(58, 74, 42, 0.12);
+      color: #2f3e26;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+    }
+
+    .hud-btn:hover {
+      background: rgba(255, 255, 255, 0.95);
+      border-color: rgba(102, 153, 40, 0.45);
+      transform: translateY(-1px);
+    }
+
+    /* Breadcrumb Pill Top-Left */
+    .path-pill {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      z-index: 20;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(58, 74, 42, 0.12);
+      color: #26331e;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+      max-width: 60vw;
+    }
+
+    /* Frosted Glass Preview Card (No macOS chrome) */
+    .preview-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(235, 242, 228, 0.35);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    .preview-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .preview-card {
+      width: min(92vw, 440px);
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-radius: 18px;
+      border: 1px solid rgba(74, 102, 46, 0.16);
+      box-shadow:
+        0 24px 60px -12px rgba(34, 48, 22, 0.18),
+        0 6px 16px -4px rgba(34, 48, 22, 0.06);
+      overflow: hidden;
+      transform: scale(0.94) translateY(10px);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      padding: 22px 24px;
+    }
+
+    .preview-backdrop.open .preview-card {
+      transform: scale(1) translateY(0);
+    }
+
+    /* Subtle Onboarding Hint */
+    .hint-badge {
+      position: fixed;
+      bottom: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(88, 128, 38, 0.22);
+      color: #2f4220;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      box-shadow: 0 4px 16px rgba(42, 62, 24, 0.08);
+      pointer-events: none;
+      z-index: 15;
+      transition: opacity 0.4s ease;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Full-Screen 3D Viewport -->
+  <div id="viewport-container">
+    <canvas id="three-canvas"></canvas>
+    <div id="labels-layer"></div>
+  </div>
+
+  <!-- Top-Left Minimal Path Indicator -->
+  <div class="path-pill">
+    <span class="w-2 h-2 rounded-full bg-[#6ba329] shrink-0"></span>
+    <span id="path-title" class="truncate">root</span>
+  </div>
+
+  <!-- Top-Right Minimal Controls -->
+  <div class="top-controls">
+    <button id="btn-expand-all" class="hud-btn" title="Expand entire tree">
+      Expand All
+    </button>
+    <button id="btn-reset-view" class="hud-btn" title="Reset Camera View">
+      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+      Reset View
+    </button>
+  </div>
+
+  <!-- Onboarding Hint -->
+  <div id="hint-badge" class="hint-badge">
+    Click <strong>root/</strong> to bloom the 3D voxel tree
+  </div>
+
+  <!-- Minimal Unobtrusive Corner Hint -->
+  <div class="corner-hud">
+    <span>Drag to orbit &bull; Scroll to zoom &bull; Click nodes to expand</span>
+  </div>
+
+  <!-- Minimalist Frosted-Glass Preview Card -->
+  <div class="preview-backdrop" id="preview-modal">
+    <div class="preview-card" role="dialog" aria-modal="true" aria-labelledby="ql-title">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 mb-1">
+            <span id="ql-type"
+              class="text-[10px] font-semibold tracking-wider uppercase text-[#56841f] bg-[#edf5df] px-2 py-0.5 rounded-full">FILE</span>
+            <span id="ql-path" class="text-[11px] text-neutral-400 font-mono-code truncate">Portfolio / ...</span>
+          </div>
+          <h2 id="ql-title" class="text-[18px] font-semibold text-neutral-800 tracking-tight truncate">file.txt</h2>
+        </div>
+        <button id="ql-close"
+          class="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 hover:bg-neutral-200/60 transition-colors shrink-0"
+          aria-label="Close preview">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <p id="ql-desc" class="text-[13.5px] leading-relaxed text-neutral-600 mb-4"></p>
+
+      <div class="bg-[#f6f9f2] border border-[#dfe8d4] rounded-xl p-3.5 mb-4 overflow-x-auto">
+        <!-- Three.js & OrbitControls via ES Module Import Map -->
+        <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+        <script type="module">
+          import * as THREE from 'three';
+          import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+          const FILE_METADATA = {
+            'Extra Sensory II.app': {
+              type: 'INTERACTIVE EXPERIENCE',
+              desc: 'A flagship audio-reactive 3D journey combining custom GLSL shaders, spatialized soundscapes, and real-time procedural geometry inside Unity.',
+              snippet: 'scene.shaders = ["BloomFog", "VoxelRibbon"];\naudio.syncBPM(128.0);\nrenderPipeline.targetFPS = 120;',
+              tags: ['Unity', 'C#', 'GLSL', 'Spatial Audio']
+            },
+            'BoomBox Remastered.app': {
+              type: 'RHYTHM GAME',
+              desc: 'A complete visual and mechanical overhaul of a high-energy VR/desktop rhythm experience with crisp feedback and custom beatmap tooling.',
+              snippet: 'public class BeatJudge : MonoBehaviour {\n  public float perfectWindow = 0.045f;\n}',
+              tags: ['Unity', 'VR', 'Audio Sync']
+            },
+            'Vivify Template.zip': {
+              type: 'DEVELOPER TOOLKIT',
+              desc: 'A modular shader and scripting template designed to accelerate creative coding workflows for interactive music maps and live visuals.',
+              snippet: 'vivify-template/\n  ├── shaders/botanical_voxel.shader\n  ├── scripts/CameraRig.cs\n  └── manifest.json',
+              tags: ['Template', 'Shaders', 'Unity']
+            },
+            'Derelict.app': {
+              type: '3D EXPERIENCE',
+              desc: 'An atmospheric exploration piece focused on moody lighting, environmental storytelling, and tactile sound design.',
+              snippet: 'environment.fogDensity = 0.018;\nambient.loadStem("wind_corridor.wav");',
+              tags: ['Unity', 'Lighting', 'Level Design']
+            },
+            'Beat Saber Levels.dir': {
+              type: 'ARCHIVE',
+              desc: 'A curated collection of custom-choreographed interactive levels featuring synchronized lighting rigs and custom geometry extensions.',
+              snippet: 'totalMaps: 14\naverageLightingEvents: 1,420\nfeatured: "Botanical Pulse"',
+              tags: ['Level Design', 'Choreography', 'Lighting']
+            },
+            'C#.cs': {
+              type: 'SKILL FILE',
+              desc: 'Primary language for game architecture, editor tooling, ECS performance optimization, and interactive systems engineering.',
+              snippet: 'public interface IBranchNode {\n  void Expand(float duration);\n  void Collapse();\n}',
+              tags: ['OOP', 'Unity', 'Performance']
+            },
+            'TypeScript.ts': {
+              type: 'SKILL FILE',
+              desc: 'Type-safe frontend engineering for web-based 3D visualizations, interactive design tools, and modern creative web applications.',
+              snippet: 'type VoxelColor = `#${string}`;\nconst mossPalette: VoxelColor[] = ["#669928", "#9ee61c"];',
+              tags: ['Web', 'Three.js', 'React']
+            },
+            'Shaders.glsl': {
+              type: 'SKILL FILE',
+              desc: 'Custom vertex and fragment shaders for organic growth, stylized lighting, instanced botanical rendering, and post-processing.',
+              snippet: 'float moss = smoothstep(0.2, 0.85, vHeight);\nvec3 col = mix(barkColor, limeTip, moss);',
+              tags: ['GLSL', 'HLSL', 'Procedural Art']
+            },
+            'Teamwork.md': {
+              type: 'SKILL FILE',
+              desc: 'Collaborative development across multidisciplinary teams—bridging engineers, sound designers, and 3D artists.',
+              snippet: '# Collaboration Principles\n- Ship clear prototypes early\n- Document shader & asset pipelines\n- Keep feedback kind and specific',
+              tags: ['Leadership', 'Agile', 'Communication']
+            },
+            'Mathematics.pdf': {
+              type: 'SKILL FILE',
+              desc: 'Strong foundation in linear algebra, quaternions, Catmull-Rom splines, noise functions, and procedural geometry math.',
+              snippet: 'P(t) = 0.5 * ((2P1) + (-P0 + P2)t + (2P0 - 5P1 + 4P2 - P3)t²)',
+              tags: ['Linear Algebra', 'Splines', '3D Math']
+            },
+            'Audio.wav': {
+              type: 'SKILL FILE',
+              desc: 'Audio engineering, FFT frequency analysis, beat detection, and dynamic soundscapes for responsive digital experiences.',
+              snippet: 'fft.windowSize = 2048;\nbassEnergy = sampleBand(20, 140); // Hz',
+              tags: ['DSP', 'Sound Design', 'FFT']
+            },
+            'C++.cpp': {
+              type: 'SKILL FILE',
+              desc: 'Systems programming for low-latency graphics utilities, native plugins, and memory-efficient voxel data structures.',
+              snippet: 'struct Voxel { uint8_t x, y, z, colorIdx; };\n// 4 bytes packed per botanical pixel',
+              tags: ['Systems', 'Optimization', 'Graphics']
+            },
+            'Java.java': {
+              type: 'SKILL FILE',
+              desc: 'Solid software engineering fundamentals, tooling scripts, and cross-platform application architecture.',
+              snippet: 'List<Node> visible = tree.stream()\n  .filter(Node::isExpanded)\n  .toList();',
+              tags: ['Software Design', 'Tooling']
+            },
+            'Python.py': {
+              type: 'SKILL FILE',
+              desc: 'Rapid prototyping, asset pipeline automation, procedural data generation, and audio feature extraction scripts.',
+              snippet: 'def generate_vine(seed=42):\n    return [catmull_rom(t) for t in np.linspace(0, 1, 64)]',
+              tags: ['Automation', 'Prototyping', 'Data']
+            },
+            'Skyline Drift.app': {
+              type: 'GAME',
+              desc: 'A sleek arcade drift experience set across minimalist floating architecture with crisp synth audio and tight handling.',
+              snippet: 'car.driftAngle = clamp(slip, -38f, 38f);\ncamera.fov = lerp(60f, 76f, speedRatio);',
+              tags: ['Game Dev', 'Physics', 'Stylized']
+            },
+            'Voxel Bloom.app': {
+              type: 'GAME',
+              desc: 'A meditative botanical puzzle game where players prune and guide voxel vines toward light sources.',
+              snippet: 'vine.growRate = lightIntensity * 1.4;\nif (node.reachesSun()) node.bloom();',
+              tags: ['Voxels', 'Procedural', 'Puzzle']
+            },
+            'Sound Garden.app': {
+              type: 'EXPERIENCE',
+              desc: 'An interactive web soundscape where every branching stem corresponds to a generative harmonic voice.',
+              snippet: 'voice.frequency = scale[branchDepth % scale.length];\nvoice.triggerAttackRelease("4n");',
+              tags: ['Web Audio', 'Generative', 'Three.js']
+            },
+            'Shader Studio.app': {
+              type: 'TOOL',
+              desc: 'A lightweight live-coding sandbox for testing procedural noise, palettes, and instanced cube shaders in real time.',
+              snippet: 'uniform float uTime;\nuniform vec3 uMossColor;\nuniform vec3 uLimeColor;',
+              tags: ['Shaders', 'Tooling', 'UI']
+            },
+            'Pixel Vine.js': {
+              type: 'EXPERIMENT',
+              desc: 'An algorithmic study in rendering organic branching trees out of tiny 3D instanced voxels floating in space.',
+              snippet: 'const mesh = new THREE.InstancedMesh(boxGeo, mat, count);\nmesh.instanceColor.needsUpdate = true;',
+              tags: ['Three.js', 'Instancing', 'Botanical']
+            },
+            'Fluid Study.glsl': {
+              type: 'EXPERIMENT',
+              desc: 'Real-time 2D/3D curl-noise advection experiment exploring natural motion and soft pastel color gradients.',
+              snippet: 'vec2 vel = curlNoise(uv * 3.0 + uTime * 0.15);\nvec4 dye = texture2D(uPrev, uv - vel * dt);',
+              tags: ['GLSL', 'Simulation', 'Creative Coding']
+            },
+            'bio.txt': {
+              type: 'ABOUT',
+              desc: 'Creative developer and technical artist specializing in interactive 3D worlds, expressive shaders, and tactile software interfaces.',
+              snippet: 'Location: Earth / Digital Garden\nFocus: Three.js, Unity, Shaders, UI Craft\nStatus: Open for interesting collaborations.',
+              tags: ['Creative Dev', 'Tech Art', 'Interactive']
+            },
+            'experience.pdf': {
+              type: 'RESUME SUMMARY',
+              desc: 'Over 6 years building real-time 3D experiences, developer tools, and playful web interfaces for games and creative studios.',
+              snippet: '2024–Present  Senior Creative Technologist\n2021–2024     Interactive 3D Developer\n2019–2021     Shader & Tooling Artist',
+              tags: ['Career', '3D Web', 'Unity']
+            },
+            'philosophy.md': {
+              type: 'NOTES',
+              desc: 'Software should feel calm, responsive, and alive—combining clarity of structure with organic craft.',
+              snippet: '> "Nature computes with tiny simple rules.\n>  Great interfaces feel just as effortless."',
+              tags: ['Design', 'Minimalism', 'Craft']
+            },
+            'github.url': {
+              type: 'LINK',
+              desc: 'Open-source experiments, Three.js voxel studies, shader snippets, and Unity templates.',
+              snippet: 'https://github.com/botanical-portfolio',
+              tags: ['Code', 'Open Source']
+            },
+            'linkedin.url': {
+              type: 'LINK',
+              desc: 'Connect for full-time opportunities, freelance creative coding, or technical art consulting.',
+              snippet: 'https://linkedin.com/in/botanical-portfolio',
+              tags: ['Network', 'Career']
+            },
+            'twitter.url': {
+              type: 'LINK',
+              desc: 'Daily WIP videos, shader sketches, voxel vine studies, and interactive UI prototypes.',
+              snippet: 'https://x.com/botanical_dev',
+              tags: ['WIP', 'Community']
+            },
+            'email.eml': {
+              type: 'CONTACT',
+              desc: 'Say hello! Always happy to chat about interactive 3D web experiences, shaders, and creative tooling.',
+              snippet: 'To: hello@botanical-portfolio.dev\nSubject: Let\'s build something organic',
+              tags: ['Email', 'Inquiries']
+            }
+          };
+
+          // True 3D radial branching coordinates rising from the trunk crown at (0, 2.2, 0)
+          const PORTFOLIO_TREE = {
+            id: 'root',
+            name: 'root/',
+            isFolder: true,
+            isRoot: true,
+            path: 'Portfolio',
+            pos: new THREE.Vector3(0, 2.15, 0),
+            children: [
+              {
+                id: 'skills',
+                name: 'Skills/',
+                isFolder: true,
+                offset: new THREE.Vector3(-2.6, 1.9, 1.8),
+                children: [
+                  {
+                    id: 'unity',
+                    name: 'Unity/',
+                    isFolder: true,
+                    offset: new THREE.Vector3(-1.7, 1.6, 1.2),
+                    children: [
+                      { id: 'es2', name: 'Extra Sensory II.app', isFolder: false, offset: new THREE.Vector3(-1.1, 1.2, 0.7) },
+                      { id: 'boombox', name: 'BoomBox Remastered.app', isFolder: false, offset: new THREE.Vector3(-1.5, 0.5, -0.6) },
+                      { id: 'vivify', name: 'Vivify Template.zip', isFolder: false, offset: new THREE.Vector3(-0.3, 1.4, -0.8) },
+                      { id: 'derelict', name: 'Derelict.app', isFolder: false, offset: new THREE.Vector3(0.7, 1.0, 1.1) },
+                      { id: 'beatsaber', name: 'Beat Saber Levels.dir', isFolder: false, offset: new THREE.Vector3(-0.9, -0.3, 1.3) }
+                    ]
+                  },
+                  { id: 'csharp', name: 'C#.cs', isFolder: false, offset: new THREE.Vector3(-1.6, 0.7, -1.2) },
+                  { id: 'ts', name: 'TypeScript.ts', isFolder: false, offset: new THREE.Vector3(-0.2, 1.8, -0.5) },
+                  { id: 'shaders', name: 'Shaders.glsl', isFolder: false, offset: new THREE.Vector3(-1.9, -0.2, 0.4) },
+                  { id: 'teamwork', name: 'Teamwork.md', isFolder: false, offset: new THREE.Vector3(0.8, 1.4, 1.3) },
+                  { id: 'math', name: 'Mathematics.pdf', isFolder: false, offset: new THREE.Vector3(0.5, 0.4, 1.6) },
+                  { id: 'audio', name: 'Audio.wav', isFolder: false, offset: new THREE.Vector3(-0.5, -0.4, 1.7) },
+                  { id: 'cpp', name: 'C++.cpp', isFolder: false, offset: new THREE.Vector3(-1.0, 1.2, -1.6) },
+                  { id: 'java', name: 'Java.java', isFolder: false, offset: new THREE.Vector3(1.1, -0.2, 0.7) },
+                  { id: 'python', name: 'Python.py', isFolder: false, offset: new THREE.Vector3(-0.1, 0.6, -1.6) }
+                ]
+              },
+              {
+                id: 'projects',
+                name: 'Projects/',
+                isFolder: true,
+                offset: new THREE.Vector3(2.8, 1.7, 1.4),
+                children: [
+                  {
+                    id: 'games',
+                    name: 'Games/',
+                    isFolder: true,
+                    offset: new THREE.Vector3(1.7, 1.3, 0.9),
+                    children: [
+                      { id: 'skyline', name: 'Skyline Drift.app', isFolder: false, offset: new THREE.Vector3(1.2, 0.9, 0.5) },
+                      { id: 'voxelbloom', name: 'Voxel Bloom.app', isFolder: false, offset: new THREE.Vector3(0.8, -0.2, 1.2) }
+                    ]
+                  },
+                  {
+                    id: 'experiences',
+                    name: 'Experiences/',
+                    isFolder: true,
+                    offset: new THREE.Vector3(1.9, 0.6, -1.3),
+                    children: [
+                      { id: 'es2_exp', name: 'Extra Sensory II.app', isFolder: false, offset: new THREE.Vector3(1.2, 0.9, -0.6) },
+                      { id: 'soundgarden', name: 'Sound Garden.app', isFolder: false, offset: new THREE.Vector3(1.0, -0.3, -1.0) }
+                    ]
+                  },
+                  {
+                    id: 'tools',
+                    name: 'Tools/',
+                    isFolder: true,
+                    offset: new THREE.Vector3(0.5, 1.8, -0.4),
+                    children: [
+                      { id: 'vivify_tool', name: 'Vivify Template.zip', isFolder: false, offset: new THREE.Vector3(0.8, 1.1, 0.6) },
+                      { id: 'shaderstudio', name: 'Shader Studio.app', isFolder: false, offset: new THREE.Vector3(-0.6, 1.1, -0.7) }
+                    ]
+                  },
+                  {
+                    id: 'experiments',
+                    name: 'Experiments/',
+                    isFolder: true,
+                    offset: new THREE.Vector3(1.4, -0.5, 1.3),
+                    children: [
+                      { id: 'pixelvine', name: 'Pixel Vine.js', isFolder: false, offset: new THREE.Vector3(1.1, 0.2, 0.9) },
+                      { id: 'fluidstudy', name: 'Fluid Study.glsl', isFolder: false, offset: new THREE.Vector3(0.3, -0.7, 1.1) }
+                    ]
+                  }
+                ]
+              },
+              {
+                id: 'about',
+                name: 'About Me/',
+                isFolder: true,
+                offset: new THREE.Vector3(2.2, 1.6, -2.5),
+                children: [
+                  { id: 'bio', name: 'bio.txt', isFolder: false, offset: new THREE.Vector3(1.3, 1.0, -1.1) },
+                  { id: 'exp', name: 'experience.pdf', isFolder: false, offset: new THREE.Vector3(0.2, 1.5, -1.4) },
+                  { id: 'phil', name: 'philosophy.md', isFolder: false, offset: new THREE.Vector3(1.5, -0.2, -0.7) }
+                ]
+              },
+              {
+                id: 'links',
+                name: 'My Links/',
+                isFolder: true,
+                offset: new THREE.Vector3(-2.1, 1.5, -2.6),
+                children: [
+                  { id: 'github', name: 'github.url', isFolder: false, offset: new THREE.Vector3(-1.3, 0.9, -1.2) },
+                  { id: 'linkedin', name: 'linkedin.url', isFolder: false, offset: new THREE.Vector3(-0.1, 1.4, -1.4) },
+                  { id: 'twitter', name: 'twitter.url', isFolder: false, offset: new THREE.Vector3(-1.6, -0.2, -0.6) },
+                  { id: 'email', name: 'email.eml', isFolder: false, offset: new THREE.Vector3(-0.5, 0.3, -1.7) }
+                ]
+              }
+            ]
+          };
+
+          // ============================================================
+          // 2. Icons & Botanical Voxel Palette
+          // ============================================================
+          const ICON_FOLDER_CLOSED = `<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+          const ICON_FOLDER_OPEN = `<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v1"></path><path d="M2 10h20l-2 10H4z"></path></svg>`;
+          const ICON_FILE = `<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+
+          const PALETTE = {
+            barkDark: new THREE.Color('#4a3c2c'),
+            barkMid: new THREE.Color('#614f38'),
+            barkLight: new THREE.Color('#786346'),
+            soilDark: new THREE.Color('#3d3226'),
+            mossDeep: new THREE.Color('#4b7520'),
+            moss: new THREE.Color('#669928'),
+            leaf: new THREE.Color('#82b830'),
+            lime: new THREE.Color('#9ed63c'),
+            sunlit: new THREE.Color('#c2e868'),
+            blossom: new THREE.Color('#f7f2d0')
+          };
+
+          function pickFoliageColor(t) {
+            const r = Math.random();
+            if (r < 0.14 + (1 - t) * 0.25) return PALETTE.mossDeep;
+            if (r < 0.45) return PALETTE.moss;
+            if (r < 0.72) return PALETTE.leaf;
+            if (r < 0.90) return PALETTE.lime;
+            if (r < 0.97) return PALETTE.sunlit;
+            return PALETTE.blossom;
+          }
+
+          function pickBarkColor() {
+            const r = Math.random();
+            if (r < 0.42) return PALETTE.barkDark;
+            if (r < 0.80) return PALETTE.barkMid;
+            return PALETTE.barkLight;
+          }
+
+          // ============================================================
+          // 3. Full-Screen Three.js Scene & Soft Studio Lighting
+          // ============================================================
+          const container = document.getElementById('viewport-container');
+          const canvas = document.getElementById('three-canvas');
+          const labelsLayer = document.getElementById('labels-layer');
+          const pathTitleEl = document.getElementById('path-title');
+          const hintBadge = document.getElementById('hint-badge');
+
+          const scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0xebf1e5, 0.022);
+
+          const camera = new THREE.PerspectiveCamera(
+            42,
+            window.innerWidth / window.innerHeight,
+            0.1,
+            150
+          );
+          const INITIAL_CAM_POS = new THREE.Vector3(6.8, 5.2, 11.4);
+          const INITIAL_TARGET = new THREE.Vector3(0, 2.1, 0);
+          camera.position.copy(INITIAL_CAM_POS);
+
+          const renderer = new THREE.WebGLRenderer({
+            canvas: canvas,
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance'
+          });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+          // Full 360 OrbitControls
+          const controls = new OrbitControls(camera, renderer.domElement);
+          controls.enableDamping = true;
+          controls.dampingFactor = 0.06;
+          controls.target.copy(INITIAL_TARGET);
+          controls.minDistance = 4;
+          controls.maxDistance = 30;
+          controls.maxPolarAngle = Math.PI * 0.56;
+          controls.minPolarAngle = 0.1;
+
+          // Lighting: Hemisphere + Warm Sunlight with Shadows + Rim Fill
+          const hemiLight = new THREE.HemisphereLight(0xfefdf6, 0x7c8f68, 0.78);
+          scene.add(hemiLight);
+
+          const sunLight = new THREE.DirectionalLight(0xfff7e2, 0.95);
+          sunLight.position.set(10, 18, 9);
+          sunLight.castShadow = true;
+          sunLight.shadow.mapSize.width = 2048;
+          sunLight.shadow.mapSize.height = 2048;
+          sunLight.shadow.camera.near = 2;
+          sunLight.shadow.camera.far = 42;
+          const d = 10;
+          sunLight.shadow.camera.left = -d;
+          sunLight.shadow.camera.right = d;
+          sunLight.shadow.camera.top = d;
+          sunLight.shadow.camera.bottom = -d;
+          sunLight.shadow.bias = -0.0008;
+          scene.add(sunLight);
+
+          const rimLight = new THREE.DirectionalLight(0xd9ebd0, 0.35);
+          rimLight.position.set(-9, 6, -8);
+          scene.add(rimLight);
+
+          // Shared Geometry & Material for Voxels
+          const voxelGeo = new THREE.BoxGeometry(1, 1, 1);
+          const voxelMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.78,
+            metalness: 0.02
+          });
+
+          // Tree root group (supports gentle wind sway on canopy)
+          const treeGroup = new THREE.Group();
+          scene.add(treeGroup);
+
+          const canopyGroup = new THREE.Group();
+          treeGroup.add(canopyGroup);
+
+          // ============================================================
+          // 4. Floating Mossy Voxel Base Island & Sculpted 3D Trunk
+          // ============================================================
+          function buildFloatingBaseAndTrunk() {
+            const baseVoxels = [];
+            const radius = 3.2;
+            const step = 0.32;
+
+            // Organic floating earthy/mossy mound
+            for (let x = -radius; x <= radius; x += step) {
+              for (let z = -radius; z <= radius; z += step) {
+                const dist = Math.sqrt(x * x + z * z);
+                const n = Math.sin(x * 1.4) * Math.cos(z * 1.3) * 0.45;
+                if (dist > radius - 0.15 + n * 0.7) continue;
+
+                const topY = -0.05 + Math.cos((dist / radius) * Math.PI * 0.5) * 0.38 + n * 0.16;
+                const depthLayers = Math.max(1, Math.round((1 - dist / radius) * 3.4));
+
+                for (let l = 0; l < depthLayers; l++) {
+                  const y = topY - l * step;
+                  let color;
+                  if (l === 0) {
+                    color = Math.random() < 0.75 ? PALETTE.moss : (Math.random() < 0.6 ? PALETTE.mossDeep : PALETTE.leaf);
+                  } else if (l === 1) {
+                    color = Math.random() < 0.6 ? PALETTE.barkMid : PALETTE.soilDark;
+                  } else {
+                    color = PALETTE.soilDark;
+                  }
+                  baseVoxels.push({
+                    pos: new THREE.Vector3(x, y, z),
+                    scale: step * (0.94 + Math.random() * 0.12),
+                    color
+                  });
+                }
+              }
+            }
+
+            // Small decorative grass tufts & stepping moss cubes
+            for (let i = 0; i < 36; i++) {
+              const angle = Math.random() * Math.PI * 2;
+              const dist = 0.9 + Math.random() * 2.0;
+              baseVoxels.push({
+                pos: new THREE.Vector3(Math.cos(angle) * dist, 0.32 + Math.random() * 0.18, Math.sin(angle) * dist),
+                scale: 0.14 + Math.random() * 0.1,
+                color: pickFoliageColor(0.5 + Math.random() * 0.5)
+              });
+            }
+
+            // Sculpted 3D trunk with flaring roots up to PORTFOLIO_TREE.pos (0, 2.15, 0)
+            const trunkLevels = 16;
+            for (let i = 0; i <= trunkLevels; i++) {
+              const t = i / trunkLevels;
+              const y = 0.05 + t * 2.15;
+              const swayX = Math.sin(t * Math.PI * 1.1) * 0.18;
+              const swayZ = Math.cos(t * Math.PI * 0.9) * 0.12;
+              const trunkR = 0.58 * (1 - t * 0.48) + (t < 0.2 ? (0.2 - t) * 1.4 : 0);
+
+              const count = Math.max(8, Math.round(trunkR * 22));
+              for (let j = 0; j < count; j++) {
+                const ang = (j / count) * Math.PI * 2 + t * 1.3;
+                const r = trunkR * (0.62 + Math.random() * 0.45);
+                const pos = new THREE.Vector3(
+                  swayX + Math.cos(ang) * r,
+                  y + (Math.random() - 0.5) * 0.14,
+                  swayZ + Math.sin(ang) * r
+                );
+                const isMoss = (t < 0.28 && Math.random() < 0.25) || (Math.random() < 0.14 && pos.y > 1.2);
+                baseVoxels.push({
+                  pos,
+                  scale: 0.24 + Math.random() * 0.1,
+                  color: isMoss ? PALETTE.moss : pickBarkColor()
+                });
+              }
+            }
+
+            // Four sculpted root tendrils gripping the mound
+            for (let rIdx = 0; rIdx < 4; rIdx++) {
+              const baseAng = (rIdx / 4) * Math.PI * 2 + 0.4;
+              for (let s = 0; s <= 10; s++) {
+                const st = s / 10;
+                const dist = 0.4 + st * 1.45;
+                const y = 0.58 * (1 - st) * (1 - st) + 0.08;
+                baseVoxels.push({
+                  pos: new THREE.Vector3(
+                    Math.cos(baseAng + Math.sin(st * 3) * 0.15) * dist,
+                    y,
+                    Math.sin(baseAng + Math.sin(st * 3) * 0.15) * dist
+                  ),
+                  scale: 0.26 * (1 - st * 0.35),
+                  color: Math.random() < 0.2 ? PALETTE.mossDeep : pickBarkColor()
+                });
+              }
+            }
+
+            // Crown moss collar right around root/
+            for (let c = 0; c < 34; c++) {
+              const a = Math.random() * Math.PI * 2;
+              const r = 0.35 + Math.random() * 0.72;
+              baseVoxels.push({
+                pos: new THREE.Vector3(Math.cos(a) * r, 2.0 + Math.random() * 0.45, Math.sin(a) * r),
+                scale: 0.16 + Math.random() * 0.11,
+                color: pickFoliageColor(0.35 + Math.random() * 0.5)
+              });
+            }
+
+            const mesh = new THREE.InstancedMesh(voxelGeo, voxelMat, baseVoxels.length);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+
+            const dummy = new THREE.Object3D();
+            baseVoxels.forEach((v, idx) => {
+              dummy.position.copy(v.pos);
+              dummy.scale.set(v.scale, v.scale, v.scale);
+              dummy.updateMatrix();
+              mesh.setMatrixAt(idx, dummy.matrix);
+              mesh.setColorAt(idx, v.color);
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.instanceColor.needsUpdate = true;
+            treeGroup.add(mesh);
+          }
+
+          buildFloatingBaseAndTrunk();
+
+          // ============================================================
+          // 5. Drifting Ambient Pollen / Leaf Particles
+          // ============================================================
+          const particleCount = 110;
+          const particleGeo = new THREE.BufferGeometry();
+          const particlePositions = new Float32Array(particleCount * 3);
+          const particleSpeeds = [];
+
+          for (let i = 0; i < particleCount; i++) {
+            particlePositions[i * 3] = (Math.random() - 0.5) * 18;
+            particlePositions[i * 3 + 1] = Math.random() * 9.5 + 0.2;
+            particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 18;
+            particleSpeeds.push({
+              vx: (Math.random() - 0.5) * 0.14,
+              vy: (Math.random() - 0.4) * 0.08,
+              vz: (Math.random() - 0.5) * 0.14,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
+          particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+          const particleMat = new THREE.PointsMaterial({
+            color: 0xdcebb8,
+            size: 0.12,
+            transparent: true,
+            opacity: 0.72
+          });
+          const pollenPoints = new THREE.Points(particleGeo, particleMat);
+          scene.add(pollenPoints);
+
+          // ============================================================
+          // 6. 3D Branching Voxel Tubes & Foliage Canopy Clusters
+          // ============================================================
+          const allNodes = [];
+          let hoveredNode = null;
+
+          function buildBranchMesh(startPos, endPos, depth, isFolder) {
+            const dir = new THREE.Vector3().subVectors(endPos, startPos);
+            const len = dir.length();
+
+            const mid1 = startPos.clone().lerp(endPos, 0.34);
+            const mid2 = startPos.clone().lerp(endPos, 0.68);
+            const spread = Math.min(0.6, len * 0.2);
+
+            mid1.x += (Math.random() - 0.5) * spread;
+            mid1.y += Math.random() * spread * 0.45 + 0.16;
+            mid1.z += (Math.random() - 0.5) * spread;
+
+            mid2.x += (Math.random() - 0.5) * spread * 0.7;
+            mid2.y += (Math.random() - 0.3) * spread * 0.4 + 0.1;
+            mid2.z += (Math.random() - 0.5) * spread * 0.7;
+
+            const curve = new THREE.CatmullRomCurve3([startPos, mid1, mid2, endPos]);
+            const steps = Math.max(18, Math.floor(len * 10));
+            const voxelData = [];
+
+            // Wooden branch voxels
+            for (let i = 0; i <= steps; i++) {
+              const t = i / steps;
+              const pt = curve.getPoint(t);
+              const size = Math.max(0.09, (0.22 - depth * 0.04) * (1 - t * 0.4));
+
+              voxelData.push({
+                pos: pt.clone(),
+                scale: size,
+                color: t > 0.75 && Math.random() < 0.35 ? PALETTE.moss : pickBarkColor(),
+                t: t
+              });
+
+              // Occasional mossy flecks on upper side of branch
+              if (Math.random() < 0.38) {
+                voxelData.push({
+                  pos: pt.clone().add(new THREE.Vector3(
+                    (Math.random() - 0.5) * size * 1.4,
+                    size * 0.65 + Math.random() * 0.08,
+                    (Math.random() - 0.5) * size * 1.4
+                  )),
+                  scale: size * 0.6,
+                  color: pickFoliageColor(t),
+                  t: t
+                });
+              }
+            }
+
+            // Lush 3D foliage cluster around the tip of the branch
+            const clusterCount = isFolder ? (depth === 1 ? 38 : 26) : 14;
+            const clusterRadius = isFolder ? (depth === 1 ? 0.92 : 0.68) : 0.44;
+            for (let f = 0; f < clusterCount; f++) {
+              const theta = Math.random() * Math.PI * 2;
+              const phi = Math.acos(2 * Math.random() - 1);
+              const r = clusterRadius * Math.pow(Math.random(), 0.55);
+              const offset = new THREE.Vector3(
+                r * Math.sin(phi) * Math.cos(theta),
+                r * Math.cos(phi) * 0.78 + 0.12,
+                r * Math.sin(phi) * Math.sin(theta)
+              );
+              voxelData.push({
+                pos: endPos.clone().add(offset),
+                scale: (0.16 + Math.random() * 0.15) * (isFolder ? 1.0 : 0.85),
+                color: pickFoliageColor(0.3 + Math.random() * 0.7),
+                t: 0.72 + Math.random() * 0.28
+              });
+            }
+
+            const mesh = new THREE.InstancedMesh(voxelGeo, voxelMat, voxelData.length);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+            const dummy = new THREE.Object3D();
+            voxelData.forEach((v, idx) => {
+              mesh.setColorAt(idx, v.color);
+              dummy.position.copy(v.pos);
+              dummy.scale.set(0, 0, 0);
+              dummy.updateMatrix();
+              mesh.setMatrixAt(idx, dummy.matrix);
+            });
+            mesh.instanceColor.needsUpdate = true;
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.visible = false;
+            canopyGroup.add(mesh);
+
+            return { mesh, voxelData };
+          }
+
+          // Initialize recursive tree nodes
+          function initNode(node, parent, depth) {
+            node.parent = parent;
+            node.depth = depth;
+            node.expanded = false;
+            node.visible = depth === 0;
+            node.pos = node.pos || parent.pos.clone().add(node.offset);
+            node.path = parent ? `${parent.path} / ${node.name.replace(/\/$/, '')}` : 'Portfolio';
+            node.progress = depth === 0 ? 1 : 0;
+            node.targetProgress = depth === 0 ? 1 : 0;
+
+            if (parent) {
+              node.branch = buildBranchMesh(parent.pos, node.pos, depth, node.isFolder);
+            }
+
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.className = `node-label ${node.isFolder ? 'is-folder' : 'is-file'} ${node.isRoot ? 'is-root' : ''}`;
+            el.innerHTML = `${node.isFolder ? ICON_FOLDER_CLOSED : ICON_FILE}<span>${node.name}</span>`;
+            el.style.opacity = node.visible ? '1' : '0';
+            el.style.pointerEvents = node.visible ? 'auto' : 'none';
+
+            el.addEventListener('mouseenter', () => {
+              hoveredNode = node;
+            });
+            el.addEventListener('mouseleave', () => {
+              if (hoveredNode === node) hoveredNode = null;
+            });
+            el.addEventListener('click', (e) => {
+              e.stopPropagation();
+              onNodeClick(node);
+            });
+
+            labelsLayer.appendChild(el);
+            node.el = el;
+            allNodes.push(node);
+
+            if (node.children) {
+              node.children.forEach((child) => initNode(child, node, depth + 1));
+            }
+          }
+
+          initNode(PORTFOLIO_TREE, null, 0);
+
+          // ============================================================
+          // 7. Interactive Expand/Collapse & Smooth Camera Transitions
+          // ============================================================
+          let cameraGoalPos = null;
+          let cameraGoalTarget = null;
+          controls.addEventListener('start', () => {
+            cameraGoalPos = null;
+            cameraGoalTarget = null;
+          });
+
+          function collapseSubtree(node) {
+            node.expanded = false;
+            node.targetProgress = 0;
+            if (node.isFolder && node.el) {
+              node.el.classList.remove('is-expanded');
+              node.el.innerHTML = `${ICON_FOLDER_CLOSED}<span>${node.name}</span>`;
+            }
+            if (node.children) {
+              node.children.forEach((c) => {
+                c.visible = false;
+                collapseSubtree(c);
+              });
+            }
+          }
+
+          function expandNode(node, autoFocus) {
+            if (!node.isFolder || node.expanded) return;
+            node.expanded = true;
+            node.el.classList.add('is-expanded');
+            node.el.innerHTML = `${ICON_FOLDER_OPEN}<span>${node.name}</span>`;
+            if (node.children) {
+              node.children.forEach((c) => {
+                c.visible = true;
+                c.targetProgress = 1;
+              });
+            }
+            pathTitleEl.textContent = node.path;
+            if (autoFocus) focusCameraOnNode(node);
+          }
+
+          function onNodeClick(node) {
+            if (!node.isFolder) {
+              openPreview(node);
+              return;
+            }
+            if (hintBadge) hintBadge.style.opacity = '0';
+
+            if (node.expanded) {
+              node.expanded = false;
+              node.el.classList.remove('is-expanded');
+              node.el.innerHTML = `${ICON_FOLDER_CLOSED}<span>${node.name}</span>`;
+              if (node.children) {
+                node.children.forEach((c) => {
+                  c.visible = false;
+                  collapseSubtree(c);
+                });
+              }
+              pathTitleEl.textContent = node.parent ? node.parent.path : 'Portfolio';
+              focusCameraOnNode(node.parent || node);
+            } else {
+              expandNode(node, true);
+            }
+          }
+
+          function focusCameraOnNode(node) {
+            const target = node.pos.clone();
+            if (node.children && node.expanded) {
+              const sum = node.pos.clone();
+              node.children.forEach((c) => sum.add(c.pos));
+              sum.divideScalar(node.children.length + 1);
+              target.lerp(sum, 0.55);
+            }
+            const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+            const dist = node.isRoot ? 13.5 : 9.8;
+            cameraGoalTarget = target;
+            cameraGoalPos = target.clone().add(dir.multiplyScalar(dist));
+          }
+
+          document.getElementById('btn-reset-view').addEventListener('click', () => {
+            cameraGoalTarget = INITIAL_TARGET.clone();
+            cameraGoalPos = INITIAL_CAM_POS.clone();
+          });
+
+          document.getElementById('btn-expand-all').addEventListener('click', () => {
+            if (hintBadge) hintBadge.style.opacity = '0';
+            allNodes.forEach((n) => {
+              if (n.isFolder) expandNode(n, false);
+            });
+            cameraGoalTarget = new THREE.Vector3(0, 3.6, 0);
+            cameraGoalPos = new THREE.Vector3(8.5, 6.2, 13.8);
+            pathTitleEl.textContent = 'Portfolio (All Branches)';
+          });
+
+          // ============================================================
+          // 8. Minimalist Frosted-Glass Preview Modal
+          // ============================================================
+          const previewModal = document.getElementById('preview-modal');
+          const qlTitle = document.getElementById('ql-title');
+          const qlPath = document.getElementById('ql-path');
+          const qlType = document.getElementById('ql-type');
+          const qlDesc = document.getElementById('ql-desc');
+          const qlSnippet = document.getElementById('ql-snippet');
+          const qlTags = document.getElementById('ql-tags');
+
+          function openPreview(node) {
+            const meta = FILE_METADATA[node.name] || {
+              type: 'PORTFOLIO ITEM',
+              desc: `Details for ${node.name}. Part of the 3D botanical voxel portfolio tree.`,
+              snippet: `node.path = "${node.path}";`,
+              tags: ['Portfolio']
+            };
+            qlTitle.textContent = node.name;
+            qlPath.textContent = node.path;
+            qlType.textContent = meta.type;
+            qlDesc.textContent = meta.desc;
+            qlSnippet.textContent = meta.snippet;
+            qlTags.innerHTML = meta.tags
+              .map((tag) => `<span class="px-2.5 py-0.5 text-[11px] font-medium rounded-full bg-[#eef5e2] text-[#496b19] border border-[#d4e4ba]">${tag}</span>`)
+              .join('');
+            previewModal.classList.add('open');
+          }
+
+          function closePreview() {
+            previewModal.classList.remove('open');
+          }
+
+          document.getElementById('ql-close').addEventListener('click', closePreview);
+          previewModal.addEventListener('click', (e) => {
+            if (e.target === previewModal) closePreview();
+          });
+          window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closePreview();
+          });
+
+          // ============================================================
+          // 9. Resize & Main Animation Loop (Wind Sway + Pollen + Voxels)
+          // ============================================================
+          function handleResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+          }
+          window.addEventListener('resize', handleResize);
+
+          const dummy = new THREE.Object3D();
+          const projVec = new THREE.Vector3();
+          let lastTime = performance.now();
+
+          function updateInstancedBranch(branch, progress, isHovered) {
+            if (progress <= 0.002) {
+              branch.mesh.visible = false;
+              return;
+            }
+            branch.mesh.visible = true;
+            const data = branch.voxelData;
+            const boost = isHovered ? 1.12 : 1.0;
+
+            for (let i = 0; i < data.length; i++) {
+              const v = data[i];
+              const local = Math.max(0, Math.min(1, (progress - v.t * 0.78) / 0.22));
+              if (local <= 0.001) {
+                dummy.scale.set(0, 0, 0);
+              } else {
+                const ease = 1 - Math.pow(1 - local, 3);
+                const s = v.scale * ease * boost;
+                dummy.position.copy(v.pos);
+                dummy.scale.set(s, s, s);
+              }
+              dummy.updateMatrix();
+              branch.mesh.setMatrixAt(i, dummy.matrix);
+            }
+            branch.mesh.instanceMatrix.needsUpdate = true;
+          }
+
+          function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            const t = now * 0.001;
+            lastTime = now;
+
+            // Gentle organic wind sway on the canopy
+            canopyGroup.rotation.z = Math.sin(t * 0.75) * 0.014;
+            canopyGroup.rotation.x = Math.cos(t * 0.55) * 0.01;
+
+            // Drift ambient pollen particles
+            const posAttr = pollenPoints.geometry.attributes.position;
+            for (let i = 0; i < particleCount; i++) {
+              const sp = particleSpeeds[i];
+              let x = posAttr.getX(i) + Math.sin(t + sp.phase) * 0.002 + sp.vx * dt;
+              let y = posAttr.getY(i) + sp.vy * dt;
+              let z = posAttr.getZ(i) + Math.cos(t + sp.phase) * 0.002 + sp.vz * dt;
+              if (y > 9.5) y = 0.3;
+              if (y < 0.2) y = 9.2;
+              if (x > 9) x = -9;
+              if (x < -9) x = 9;
+              if (z > 9) z = -9;
+              if (z < -9) z = 9;
+              posAttr.setXYZ(i, x, y, z);
+            }
+            posAttr.needsUpdate = true;
+
+            // Smooth camera damping toward goal
+            if (cameraGoalPos && cameraGoalTarget) {
+              const lerpAlpha = 1 - Math.exp(-dt * 4.2);
+              camera.position.lerp(cameraGoalPos, lerpAlpha);
+              controls.target.lerp(cameraGoalTarget, lerpAlpha);
+              if (
+                camera.position.distanceTo(cameraGoalPos) < 0.03 &&
+                controls.target.distanceTo(cameraGoalTarget) < 0.03
+              ) {
+                cameraGoalPos = null;
+                cameraGoalTarget = null;
+              }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+
+            // Update voxel branch growth & 3D-to-2D floating labels
+            const halfW = window.innerWidth * 0.5;
+            const halfH = window.innerHeight * 0.5;
+
+            for (let i = 0; i < allNodes.length; i++) {
+              const node = allNodes[i];
+              const isHovered = hoveredNode === node;
+
+              if (Math.abs(node.targetProgress - node.progress) > 0.001) {
+                const speed = node.targetProgress > node.progress ? 2.1 : 3.0;
+                node.progress += (node.targetProgress - node.progress) * Math.min(1, dt * speed * 2.1);
+                if (Math.abs(node.targetProgress - node.progress) < 0.005) {
+                  node.progress = node.targetProgress;
+                }
+                if (node.branch) {
+                  updateInstancedBranch(node.branch, node.progress, isHovered);
+                }
+              } else if (node.branch && node.progress > 0.01 && node._lastHover !== isHovered) {
+                updateInstancedBranch(node.branch, node.progress, isHovered);
+                node._lastHover = isHovered;
+              }
+
+              if (node.progress > 0.16) {
+                projVec.copy(node.pos);
+                projVec.applyMatrix4(canopyGroup.matrixWorld);
+                projVec.project(camera);
+
+                const inFront = projVec.z < 1 && projVec.z > -1;
+                if (inFront) {
+                  const x = projVec.x * halfW + halfW;
+                  const y = -projVec.y * halfH + halfH;
+                  const opacity = Math.max(0, Math.min(1, (node.progress - 0.16) / 0.55));
+                  const scale = isHovered ? 1.09 : 1.0;
+                  node.el.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale})`;
+                  node.el.style.opacity = opacity.toFixed(2);
+                  node.el.style.pointerEvents = opacity > 0.4 ? 'auto' : 'none';
+                  node.el.style.zIndex = isHovered ? 80 : Math.round((1 - projVec.z) * 100);
+                } else {
+                  node.el.style.opacity = '0';
+                  node.el.style.pointerEvents = 'none';
+                }
+              } else {
+                node.el.style.opacity = '0';
+                node.el.style.pointerEvents = 'none';
+              }
+            }
+          }
+
+          handleResize();
+          requestAnimationFrame(animate);
+        </script>
+</body>
+
+</html>
